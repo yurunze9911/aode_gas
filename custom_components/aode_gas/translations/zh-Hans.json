@@ -1,0 +1,140 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "奥德天然气",
+        "description": "选择登录方式",
+        "menu_options": {
+          "sms": "手机号验证码登录（推荐）",
+          "token": "直接填写登录令牌"
+        }
+      },
+      "sms": {
+        "title": "手机号登录",
+        "description": "填写已绑定燃气户号的手机号，点击提交后会给该手机号发送短信验证码。",
+        "data": {
+          "mobile": "手机号",
+          "company_id": "燃气公司 ID（默认 14 = 莒县奥德燃气）"
+        }
+      },
+      "sms_code": {
+        "title": "输入短信验证码",
+        "description": "验证码已发送至 {mobile}，请输入收到的短信验证码。",
+        "data": {
+          "code": "短信验证码"
+        }
+      },
+      "token": {
+        "title": "使用登录令牌",
+        "description": "填写奥德燃气的登录令牌（token）。令牌可从奥德悦生活小程序/H5 的请求头中获取（32 位十六进制）。\n\n户号留空时自动使用账号下绑定的第一个燃气户号。",
+        "data": {
+          "token": "登录令牌 (token)",
+          "company_id": "燃气公司 ID（默认 14 = 莒县奥德燃气）",
+          "gas_code_id": "燃气户号 (gas_code_id，可留空)",
+          "refresh_hour": "刷新时间 - 小时 (0-23)",
+          "refresh_minute": "刷新时间 - 分钟 (0-59)"
+        }
+      },
+      "reauth": {
+        "title": "重新认证奥德天然气",
+        "description": "登录令牌已失效或过期，请选择重新获取令牌的方式。",
+        "menu_options": {
+          "reauth_sms": "手机号验证码登录（推荐）",
+          "reauth_token": "直接填写登录令牌"
+        }
+      },
+      "reauth_sms": {
+        "title": "手机号重新认证",
+        "description": "填写燃气账户绑定的手机号，提交后会发送短信验证码。",
+        "data": {
+          "mobile": "手机号"
+        }
+      },
+      "reauth_sms_code": {
+        "title": "输入短信验证码",
+        "description": "验证码已发送至 {mobile}，请输入收到的短信验证码。",
+        "data": {
+          "code": "短信验证码"
+        }
+      },
+      "reauth_token": {
+        "title": "填写新的登录令牌",
+        "description": "填写奥德燃气的登录令牌（token）。其余配置保持不变。",
+        "data": {
+          "token": "登录令牌 (token)"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "登录令牌无效或已过期",
+      "cannot_connect": "无法连接奥德燃气接口，请稍后重试",
+      "gas_code_not_found": "账号下找不到该燃气户号",
+      "invalid_mobile": "手机号格式不正确（需 11 位数字）",
+      "invalid_code": "短信验证码错误或已过期",
+      "sms_send_failed": "验证码发送失败，请确认手机号已在该燃气公司开户",
+      "unknown": "未知错误"
+    },
+    "abort": {
+      "already_configured": "该户号已配置",
+      "reauth_successful": "重新认证成功"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "基础配置",
+        "description": "修改登录令牌、燃气公司与刷新时间",
+        "data": {
+          "token": "登录令牌 (token)",
+          "company_id": "燃气公司 ID",
+          "gas_code_id": "燃气户号",
+          "refresh_hour": "刷新时间 - 小时 (0-23)",
+          "refresh_minute": "刷新时间 - 分钟 (0-59)"
+        }
+      },
+      "devices": {
+        "title": "燃气分配设备",
+        "description": "配置参与燃气分配的设备，每行一个设备。格式：JSON 数组，每个元素包含 entity（实体ID）和 name（自定义名称）\n\n示例：\n[{\"entity\": \"switch.youyanji\", \"name\": \"燃气灶\"}, {\"entity\": \"switch.reshuiqi\", \"name\": \"热水器\"}]",
+        "data": {
+          "allocation_devices": "设备列表（JSON 格式）"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "gas_balance": {
+        "name": "燃气余额"
+      },
+      "gas_data": {
+        "name": "燃气数据"
+      },
+      "gas_jiaofei": {
+        "name": "燃气缴费记录"
+      },
+      "gas_price": {
+        "name": "燃气单价"
+      },
+      "gas_total": {
+        "name": "燃气合计用量"
+      },
+      "gas_benyue": {
+        "name": "燃气本月用量"
+      },
+      "gas_shangyue": {
+        "name": "燃气上月用量"
+      },
+      "gas_today_usage": {
+        "name": "今日用气量"
+      },
+      "gas_forecast_days": {
+        "name": "预计可用天数"
+      }
+    },
+    "button": {
+      "refresh": {
+        "name": "手动刷新"
+      }
+    }
+  }
+}

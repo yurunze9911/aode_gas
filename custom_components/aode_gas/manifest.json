@@ -1,0 +1,10 @@
+{
+  "domain": "aode_gas",
+  "name": "奥德天然气",
+  "codeowners": ["@yurunze9911"],
+  "config_flow": true,
+  "dependencies": ["recorder"],
+  "iot_class": "cloud_polling",
+  "requirements": [],
+  "version": "2.1.5"
+}

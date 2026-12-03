@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+*.so
+.storage/
+*.bak
+*.log
+gas_usage_*.json
+gas_allocation_*.json
+.venv/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
