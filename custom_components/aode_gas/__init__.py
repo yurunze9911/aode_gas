@@ -3,7 +3,6 @@
 功能：
 1. 定时从奥德燃气 API 获取数据（余额、日用量、缴费记录）
 2. 本地 JSON 存储到 .storage/aode_gas/
-3. 根据用户配置的设备实体进行燃气分配
 """
 
 import logging
@@ -80,20 +79,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     store = GasStore(storage_path, card_id=card_id)
     await hass.async_add_executor_job(store.init)
 
-    # 燃气分配回调（coordinator 数据更新后自动触发）
-    async def _auto_allocate():
-        from .allocation import get_device_configs, run_allocation
-        device_configs = get_device_configs(entry)
-        if device_configs:
-            refresh_hour, refresh_minute = _get_refresh_time(entry)
-            await run_allocation(
-                hass,
-                store,
-                device_configs,
-                refresh_hour,
-                refresh_minute,
-            )
-
     # 创建协调器
     refresh_hour, refresh_minute = _get_refresh_time(entry)
     coordinator = AodeGasCoordinator(
@@ -102,7 +87,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         store=store,
         refresh_hour=refresh_hour,
         refresh_minute=refresh_minute,
-        on_data_updated=_auto_allocate,
         config_entry=entry,
     )
 

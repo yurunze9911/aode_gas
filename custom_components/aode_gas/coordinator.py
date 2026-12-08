@@ -18,7 +18,6 @@
 
 import logging
 import re
-from collections.abc import Callable
 from datetime import datetime, timedelta
 
 from homeassistant.core import HomeAssistant
@@ -213,7 +212,6 @@ class AodeGasCoordinator(DataUpdateCoordinator):
         store: GasStore,
         refresh_hour: int = DEFAULT_REFRESH_HOUR,
         refresh_minute: int = DEFAULT_REFRESH_MINUTE,
-        on_data_updated: Callable | None = None,
         config_entry=None,
     ):
         super().__init__(
@@ -228,7 +226,6 @@ class AodeGasCoordinator(DataUpdateCoordinator):
         self._refresh_hour = refresh_hour
         self._refresh_minute = refresh_minute
         self._remove_timer = None
-        self._on_data_updated = on_data_updated  # 数据更新后的回调
 
     @property
     def api(self) -> AodeGasAPI:
@@ -458,13 +455,5 @@ class AodeGasCoordinator(DataUpdateCoordinator):
             )
         else:
             _LOGGER.info("没有新数据需要更新")
-
-        # 无论是否有新数据，每天定时刷新时都执行一次燃气分配。
-        # 分配逻辑内部按日期去重（add_consumption_record），重复执行是幂等的。
-        if self._on_data_updated:
-            try:
-                await self._on_data_updated()
-            except Exception as err:  # noqa: BLE001 - 分配失败不应中断刷新
-                _LOGGER.warning("自动燃气分配失败: %s", err)
 
         return existing

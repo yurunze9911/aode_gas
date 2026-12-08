@@ -32,7 +32,6 @@ DEFAULT_COMPANY_ID = "14"
 # 存储
 STORAGE_DIR = ".storage/aode_gas"
 STORAGE_FILE_GAS_USAGE = "gas_usage"       # 不含扩展名，后面加卡号
-STORAGE_FILE_GAS_CONSUMPTION = "gas_consumption"  # 同上
 
 # 配置键
 CONF_CARD_ID = "card_id"            # 户号，同时用作存储文件名与实体 ID 前缀
@@ -44,13 +43,12 @@ CONF_MOBILE = "mobile"              # 手机号（短信登录）
 CONF_SMS_CODE = "code"              # 短信验证码
 CONF_REFRESH_HOUR = "refresh_hour"
 CONF_REFRESH_MINUTE = "refresh_minute"
-CONF_ALLOCATION_DEVICES = "allocation_devices"
 
 # 默认值
 DEFAULT_REFRESH_HOUR = 18
 DEFAULT_REFRESH_MINUTE = 30
 
-# 传感器（基础传感器始终存在，分配设备传感器动态创建）
+# 传感器（基础传感器始终存在）
 SENSOR_GAS_BALANCE = "gas_balance"           # 余额
 SENSOR_GAS_DATA = "gas_data"                 # 数据（基础+日数据）
 SENSOR_GAS_JIAOFEI = "gas_jiaofei"           # 缴费记录（状态为总额）

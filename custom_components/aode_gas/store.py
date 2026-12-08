@@ -28,7 +28,6 @@ class GasStore:
         self._storage_dir = storage_dir
         self._card_id = card_id
         self._usage_file = f"gas_usage_{card_id}.json" if card_id else "gas_usage.json"
-        self._consumption_file = f"gas_consumption_{card_id}.json" if card_id else "gas_consumption.json"
 
     def init(self):
         """同步初始化，创建目录"""
@@ -132,27 +131,3 @@ class GasStore:
         """写入燃气使用数据"""
         data["last_updated"] = _to_beijing_iso()
         return self._write_json(self._usage_file, data)
-
-    # ==================== gas_consumption.json ====================
-
-    def read_gas_consumption(self) -> list:
-        """读取燃气分配数据"""
-        data = self._read_json(self._consumption_file)
-        return data if isinstance(data, list) else []
-
-    def write_gas_consumption(self, data: list) -> bool:
-        """写入燃气分配数据"""
-        return self._write_json(self._consumption_file, data)
-
-    def add_consumption_record(self, record: dict) -> bool:
-        """添加一条燃气分配记录（按日期去重）"""
-        existing = self.read_gas_consumption()
-        date = record.get("date")
-
-        # 去重
-        if any(r.get("date") == date for r in existing):
-            _LOGGER.info("日期 %s 的记录已存在，跳过", date)
-            return False
-
-        existing.insert(0, record)  # 最新记录放最前面
-        return self.write_gas_consumption(existing)

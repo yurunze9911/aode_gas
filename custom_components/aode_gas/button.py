@@ -11,7 +11,6 @@ from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN, BUTTON_REFRESH
 from .coordinator import AodeGasCoordinator
-from .allocation import get_device_configs, run_allocation
 from .store import GasStore
 from .sensor import async_refresh_entities
 
@@ -34,7 +33,7 @@ async def async_setup_entry(
         "manufacturer": "奥德天然气",
         "model": "燃气表",
     }
-    button = AodeGasRefreshButton(coordinator, store, config_entry, device_info, entry_data["card_id"])
+    button = AodeGasRefreshButton(coordinator, store, device_info, entry_data["card_id"])
     async_add_entities([button])
 
     # 强制修正 entity_id
@@ -59,12 +58,10 @@ class AodeGasRefreshButton(CoordinatorEntity, ButtonEntity):
         self,
         coordinator: AodeGasCoordinator,
         store: GasStore,
-        config_entry: ConfigEntry,
         device_info: dict,
         card_id: str = "",
     ):
         self._store = store
-        self._config_entry = config_entry
         self._attr_device_info = device_info
         self._attr_unique_id = f"gas_{card_id}_refresh"
         super().__init__(coordinator)
@@ -76,34 +73,9 @@ class AodeGasRefreshButton(CoordinatorEntity, ButtonEntity):
         # 1. 刷新 API 数据（协调器完成后会自动刷新各实体）
         await self.coordinator.async_refresh()
 
-        # 2. 执行燃气分配（读取单个设备历史使用量，计算各设备分配量并写入 JSON）
-        device_configs = get_device_configs(self._config_entry)
-
-        if device_configs:
-            refresh_hour = self._config_entry.options.get(
-                "refresh_hour", self._config_entry.data.get("refresh_hour", 18)
-            )
-            refresh_minute = self._config_entry.options.get(
-                "refresh_minute", self._config_entry.data.get("refresh_minute", 30)
-            )
-
-            try:
-                await run_allocation(
-                    self.hass,
-                    self._store,
-                    device_configs,
-                    refresh_hour,
-                    refresh_minute,
-                )
-                _LOGGER.info("手动刷新：燃气分配完成")
-            except Exception as e:
-                _LOGGER.exception("手动刷新：燃气分配失败: %s", e)
-        else:
-            _LOGGER.info("手动刷新：未配置分配设备，跳过燃气分配")
-
-        # 3. 立即重新读取本地 JSON 并刷新各设备实体状态/属性（无需等待 30 秒轮询）
+        # 2. 立即重新读取本地 JSON 并刷新实体状态/属性（无需等待 30 秒轮询）
         try:
-            await async_refresh_entities(self.hass, self._store, self.coordinator)
+            await async_refresh_entities(self.hass, self._store)
             _LOGGER.info("手动刷新：已立即刷新传感器实体状态")
         except Exception as e:
             _LOGGER.exception("手动刷新：刷新实体状态失败: %s", e)

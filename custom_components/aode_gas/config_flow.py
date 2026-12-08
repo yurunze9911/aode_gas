@@ -8,17 +8,13 @@
 两种方式最终都保存同一个 `token`，后续使用完全一致。
 """
 
-import json
-
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .allocation import normalize_device_configs
 from .api import AodeApiAuthError, AodeGasAPI, AodeGasError
 from .const import (
-    CONF_ALLOCATION_DEVICES,
     CONF_CARD_ID,
     CONF_COMPANY_ID,
     CONF_GAS_CODE_ID,
@@ -382,17 +378,15 @@ class AodeGasConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 
 class AodeGasOptionsFlow(config_entries.OptionsFlow):
-    """选项配置流 - 两步：基础参数 → 设备分配"""
+    """选项配置流 - 修改基础参数"""
 
     def __init__(self, config_entry):
         self._config_entry = config_entry
-        self._base_data: dict | None = None
 
     async def async_step_init(self, user_input=None):
-        """第一步：基础配置"""
+        """修改基础配置"""
         if user_input is not None:
-            self._base_data = user_input
-            return await self.async_step_devices()
+            return self.async_create_entry(data=user_input)
 
         current = {**self._config_entry.data, **self._config_entry.options}
 
@@ -418,42 +412,6 @@ class AodeGasOptionsFlow(config_entries.OptionsFlow):
                         CONF_REFRESH_MINUTE,
                         default=current.get(CONF_REFRESH_MINUTE, DEFAULT_REFRESH_MINUTE),
                     ): vol.All(vol.Coerce(int), vol.Range(min=0, max=59)),
-                }
-            ),
-        )
-
-    async def async_step_devices(self, user_input=None):
-        """第二步：设备分配配置"""
-        if user_input is not None:
-            result = dict(self._base_data or {})
-            devices = user_input.get(CONF_ALLOCATION_DEVICES, "")
-            # 用户在文本框输入的是 JSON 字符串，需要解析并规范化为列表
-            result[CONF_ALLOCATION_DEVICES] = normalize_device_configs(devices)
-            return self.async_create_entry(data=result)
-
-        options = self._config_entry.options
-        existing_devices = options.get(CONF_ALLOCATION_DEVICES, [])
-
-        if existing_devices:
-            default_text = json.dumps(existing_devices, ensure_ascii=False, indent=2)
-        else:
-            default_text = json.dumps(
-                [
-                    {"entity": "switch.youyanji", "name": "燃气灶"},
-                    {"entity": "switch.reshuiqi", "name": "热水器"},
-                ],
-                ensure_ascii=False,
-                indent=2,
-            )
-
-        return self.async_show_form(
-            step_id="devices",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(
-                        CONF_ALLOCATION_DEVICES,
-                        default=default_text,
-                    ): str,
                 }
             ),
         )

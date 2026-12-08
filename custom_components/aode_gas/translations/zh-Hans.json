@@ -91,13 +91,6 @@
           "refresh_hour": "刷新时间 - 小时 (0-23)",
           "refresh_minute": "刷新时间 - 分钟 (0-59)"
         }
-      },
-      "devices": {
-        "title": "燃气分配设备",
-        "description": "配置参与燃气分配的设备，每行一个设备。格式：JSON 数组，每个元素包含 entity（实体ID）和 name（自定义名称）\n\n示例：\n[{\"entity\": \"switch.youyanji\", \"name\": \"燃气灶\"}, {\"entity\": \"switch.reshuiqi\", \"name\": \"热水器\"}]",
-        "data": {
-          "allocation_devices": "设备列表（JSON 格式）"
-        }
       }
     }
   },

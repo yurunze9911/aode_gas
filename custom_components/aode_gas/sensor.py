@@ -4,7 +4,6 @@
 - 基础传感器：余额、数据、缴费记录、单价、合计、本月、上月（始终存在）
 - 月度数据：以 ``monthlist`` 属性挂在「燃气数据」传感器上（不单独建实体）
 - 阶梯数据：以 ``计费标准`` 属性输出，供卡片阶梯指示器直接读取年度累计用量
-- 分配传感器：根据 gas_consumption.json 中实际设备动态创建
 """
 
 import logging
@@ -35,7 +34,6 @@ from .const import (
     SENSOR_GAS_BENYUE,
     SENSOR_GAS_SHANGYUE,
 )
-from .allocation import get_device_configs
 from .coordinator import AodeGasCoordinator
 from .store import GasStore
 
@@ -43,14 +41,11 @@ _LOGGER = logging.getLogger(__name__)
 
 _POLL_INTERVAL = timedelta(seconds=30)
 
-_ALLOCATION_SENSORS: list["AodeGasDeviceSensor"] = []
-_ALL_SENSORS: list = []  # 所有传感器（基础 + 分配），供手动刷新时主动更新状态
+_ALL_SENSORS: list = []  # 所有传感器，供手动刷新时主动更新状态
 
 # ---- 内存缓存 ----
 _cached_gas_usage: dict | None = None
-_cached_consumption: list | None = None
 _cached_usage_hash: int = 0
-_cached_consumption_hash: int = 0
 _device_info: dict = {}
 _card_id: str = ""  # 用于生成 entity_id 前缀
 
@@ -171,7 +166,6 @@ async def async_setup_entry(
     entry_data = hass.data[DOMAIN][config_entry.entry_id]
     coordinator: AodeGasCoordinator = entry_data["coordinator"]
     store: GasStore = entry_data["store"]
-    device_entities = get_device_configs(config_entry)
     global _device_info, _card_id
     _card_id = entry_data["card_id"]
     _device_info = {
@@ -182,16 +176,14 @@ async def async_setup_entry(
     }
 
     # ---- 首次加载缓存 ----
-    global _cached_gas_usage, _cached_consumption, _cached_usage_hash, _cached_consumption_hash, _ALL_SENSORS
+    global _cached_gas_usage, _cached_usage_hash, _ALL_SENSORS
     _cached_gas_usage = await hass.async_add_executor_job(store.read_gas_usage)
-    _cached_consumption = await hass.async_add_executor_job(store.read_gas_consumption)
     _cached_usage_hash = _compute_hash(_cached_gas_usage)
-    _cached_consumption_hash = _compute_hash(_cached_consumption)
     # 重新加载时清空旧实体列表，避免重复创建
     _ALL_SENSORS = []
 
     # ---- 基础传感器 ----
-    base_sensors = [
+    all_sensors = [
         AodeGasBalanceSensor(coordinator),
         AodeGasDataSensor(coordinator),
         AodeGasJiaofeiSensor(coordinator),
@@ -203,17 +195,14 @@ async def async_setup_entry(
         AodeGasForecastDaysSensor(coordinator),
     ]
 
-    # ---- 分配设备传感器 ----
-    allocation_sensors = _build_allocation_sensors(coordinator, device_entities)
-    _ALLOCATION_SENSORS.clear()
-    _ALLOCATION_SENSORS.extend(allocation_sensors)
-
-    all_sensors = base_sensors + allocation_sensors
     async_add_entities(all_sensors)
     _ALL_SENSORS = all_sensors
 
     # 清理 2.1.3 遗留的「每月用气量」实体（2.1.4 起改为 monthlist 属性）
     _purge_month_entities(hass, config_entry)
+
+    # 清理旧版「燃气分配」遗留的设备传感器实体
+    _purge_allocation_entities(hass, config_entry)
 
     # 强制修正 entity_id（通过 unique_id 查找实体，设为指定 ID）
     reg = er.async_get(hass)
@@ -225,7 +214,7 @@ async def async_setup_entry(
 
     # ---- 定期轮询 ----
     async def _poll_json(_now=None):
-        await async_refresh_entities(hass, store, coordinator, async_add_entities)
+        await async_refresh_entities(hass, store)
 
     async_track_time_interval(hass, _poll_json, _POLL_INTERVAL)
 
@@ -233,87 +222,26 @@ async def async_setup_entry(
 async def async_refresh_entities(
     hass: HomeAssistant,
     store: GasStore,
-    coordinator: AodeGasCoordinator,
-    async_add_entities: AddEntitiesCallback | None = None,
 ) -> None:
     """重新读取本地 JSON 并强制刷新所有传感器实体。
 
-    供手动刷新按钮调用：点击按钮执行燃气分配（写入 gas_consumption.json）后，
-    立即刷新实体状态与属性，无需等待 30 秒轮询。
+    供手动刷新按钮调用：立即刷新实体状态与属性，无需等待 30 秒轮询。
     """
-    global _cached_gas_usage, _cached_consumption, _cached_usage_hash, _cached_consumption_hash, _ALL_SENSORS
+    global _cached_gas_usage, _cached_usage_hash
 
     # 通过 executor 读取 JSON，避免阻塞事件循环
     new_usage = await hass.async_add_executor_job(store.read_gas_usage)
-    new_consumption = await hass.async_add_executor_job(store.read_gas_consumption)
     new_usage_hash = _compute_hash(new_usage)
-    new_consumption_hash = _compute_hash(new_consumption)
 
-    usage_changed = new_usage_hash != _cached_usage_hash
-    consumption_changed = new_consumption_hash != _cached_consumption_hash
+    if new_usage_hash == _cached_usage_hash:
+        return
 
-    if usage_changed:
-        _cached_gas_usage = new_usage
-        _cached_usage_hash = new_usage_hash
+    _cached_gas_usage = new_usage
+    _cached_usage_hash = new_usage_hash
 
-    if consumption_changed:
-        _cached_consumption = new_consumption
-        _cached_consumption_hash = new_consumption_hash
-
-    # 刷新全部传感器（基础 + 分配设备）
-    if usage_changed or consumption_changed:
-        for entity in _ALL_SENSORS:
-            if entity.hass:
-                entity.async_write_ha_state()
-
-    # 检测新增设备（从扁平格式解析）
-    if consumption_changed and new_consumption:
-        existing_names = {s._device_key for s in _ALLOCATION_SENSORS}
-        new_devices = []
-        latest = new_consumption[0] if new_consumption else {}
-        for key in _parse_device_keys(latest):
-            if key not in existing_names:
-                sensor = AodeGasDeviceSensor(coordinator, key)
-                new_devices.append(sensor)
-                _ALLOCATION_SENSORS.append(sensor)
-                _ALL_SENSORS.append(sensor)
-        if new_devices and async_add_entities:
-            async_add_entities(new_devices)
-            reg2 = er.async_get(hass)
-            for s in new_devices:
-                target_id = f"sensor.gas_{_card_id}_{s._device_key}"
-                entry = reg2.async_get_entity_id("sensor", DOMAIN, s._attr_unique_id)
-                if entry and entry != target_id:
-                    reg2.async_update_entity(entry, new_entity_id=target_id)
-                s.async_write_ha_state()
-
-
-def _parse_device_keys(record: dict) -> list[str]:
-    """从记录中解析所有设备 key，兼容三种格式：
-
-    1. 新格式: {"devices": [{"key": "youyanji", ...}, ...]}
-    2. 旧嵌套: {"devices": {"youyanji": {...}, ...}}
-    3. 旧扁平: {"youyanji_consumption": ..., ...}
-    """
-    devices = record.get("devices", [])
-    keys = set()
-
-    if isinstance(devices, list):
-        for dev in devices:
-            if isinstance(dev, dict) and "key" in dev:
-                keys.add(dev["key"])
-    elif isinstance(devices, dict):
-        keys.update(devices.keys())
-
-    # 兼容旧扁平格式
-    RESERVED = {"date", "gas_total", "last_updated", "devices"}
-    for field in record:
-        if field in RESERVED:
-            continue
-        if field.endswith("_consumption"):
-            keys.add(field[:-len("_consumption")])
-
-    return list(keys)
+    for entity in _ALL_SENSORS:
+        if entity.hass:
+            entity.async_write_ha_state()
 
 
 def _purge_month_entities(hass: HomeAssistant, config_entry: ConfigEntry) -> None:
@@ -329,59 +257,36 @@ def _purge_month_entities(hass: HomeAssistant, config_entry: ConfigEntry) -> Non
             registry.async_remove(entry.entity_id)
 
 
-def _build_allocation_sensors(
-    coordinator: AodeGasCoordinator,
-    device_entities: list,
-) -> list["AodeGasDeviceSensor"]:
-    """根据缓存中的 gas_consumption 创建设备传感器"""
-    sensors = []
-    if not _cached_consumption:
-        return sensors
-
-    latest = _cached_consumption[0]
-
-    # 新格式中每个 device 自带 name，优先使用
-    devices_list = latest.get("devices", [])
-    data_names = {}
-    if isinstance(devices_list, list):
-        for dev in devices_list:
-            if "key" in dev:
-                data_names[dev["key"]] = dev.get("name", dev["key"])
-
-    device_keys = _parse_device_keys(latest)
-
-    for device_key in device_keys:
-        # 优先：JSON 数据中自带的 name → 用户配置的 name → device_key
-        if device_key in data_names:
-            friendly_name = data_names[device_key]
-        else:
-            friendly_name = _resolve_friendly_name(device_key, device_entities)
-        sensor = AodeGasDeviceSensor(coordinator, device_key, friendly_name)
-        sensors.append(sensor)
-
-    return sensors
+_BASE_SENSOR_KEYS = {
+    "balance",
+    "day_data",
+    "payment_record",
+    "price",
+    "total",
+    "this_month_usage",
+    "last_month_usage",
+    "today_usage",
+    "forecast_days",
+}
 
 
-def _resolve_friendly_name(device_key: str, device_entities: list) -> str:
-    """根据 device_key 匹配用户配置的名称。
+def _purge_allocation_entities(hass: HomeAssistant, config_entry: ConfigEntry) -> None:
+    """删除旧版「燃气分配」遗留的设备传感器实体。
 
-    device_entities 格式：
-      - 旧格式: ["switch.youyanji", "switch.reshuiqi"]
-      - 新格式: [{"entity": "switch.youyanji", "name": "燃气灶"}, ...]
+    分配功能已移除，之前按设备动态创建的传感器（如
+    ``sensor.gas_<卡号>_youyanji``）会变成孤儿实体，这里清理注册项。
     """
-    for item in device_entities:
-        if isinstance(item, dict):
-            entity_id = item.get("entity", "")
-            name = item.get("name", "")
-            short = entity_id.replace("switch.", "").replace("binary_sensor.", "")
-            if short == device_key:
-                return name if name else entity_id
-        elif isinstance(item, str):
-            # 兼容旧格式
-            short = item.replace("switch.", "").replace("binary_sensor.", "")
-            if short == device_key:
-                return item
-    return device_key
+    registry = er.async_get(hass)
+    prefix = f"gas_{_card_id}_"
+    for entry in list(er.async_entries_for_config_entry(registry, config_entry.entry_id)):
+        if entry.domain != "sensor":
+            continue
+        unique_id = entry.unique_id or ""
+        if not unique_id.startswith(prefix):
+            continue
+        if unique_id[len(prefix):] in _BASE_SENSOR_KEYS:
+            continue
+        registry.async_remove(entry.entity_id)
 
 
 # ==================== 基类 ====================
@@ -742,109 +647,4 @@ class AodeGasForecastDaysSensor(AodeGasBaseSensor):
                 return round(float(days), 1)
             except (ValueError, TypeError):
                 pass
-        return None
-
-
-# ==================== 分配设备传感器（动态创建） ====================
-
-
-class AodeGasDeviceSensor(AodeGasBaseSensor):
-    """单个设备的燃气使用量传感器"""
-
-    _attr_native_unit_of_measurement = UnitOfVolume.CUBIC_METERS
-    _attr_device_class = SensorDeviceClass.GAS
-    _attr_state_class = SensorStateClass.TOTAL
-    _attr_icon = "mdi:fire"
-
-    def __init__(
-        self,
-        coordinator: AodeGasCoordinator,
-        device_key: str,
-        friendly_name: str = "",
-    ):
-        self._entity_key = device_key
-        self._device_key = device_key
-        self._custom_name = friendly_name or device_key
-        self._attr_unique_id = f"gas_{_card_id}_{device_key}"
-        super().__init__(coordinator)
-
-        if any(kw in device_key.lower() for kw in ("reshuiqi", "heater", "water", "hot")):
-            self._attr_icon = "mdi:water-boiler"
-        elif any(kw in device_key.lower() for kw in ("zao", "stove", "cook", "youyanji")):
-            self._attr_icon = "mdi:stove"
-
-    @property
-    def name(self):
-        return self._custom_name
-
-    @property
-    def native_value(self):
-        history = self._get_device_history()
-        if history:
-            val = history[0].get("usage")
-            if val is not None:
-                try:
-                    return float(val)
-                except (ValueError, TypeError):
-                    pass
-        return None
-
-    @property
-    def extra_state_attributes(self):
-        history = self._get_device_history()
-        if not history:
-            return {}
-        return {"history": history}
-
-    def _get_device_history(self) -> list:
-        """获取该设备全部历史记录"""
-        records = _cached_consumption
-        if not records:
-            return []
-        result = []
-        for record in records:
-            devices = record.get("devices", [])
-            if isinstance(devices, list):
-                for dev in devices:
-                    if dev.get("key") == self._device_key:
-                        result.append({
-                            "day": record.get("date"),
-                            "usage": dev.get("consumption"),
-                            "on_count": dev.get("usage_count"),
-                            "duration": dev.get("duration_seconds"),
-                            "percentage": dev.get("percentage"),
-                        })
-                        break
-        return result
-
-    def _get_device_record(self) -> dict | None:
-        records = _cached_consumption
-        if not records:
-            return None
-        for record in records:
-            # 1. 新格式: devices 是 list
-            devices = record.get("devices", [])
-            if isinstance(devices, list):
-                for dev in devices:
-                    if dev.get("key") == self._device_key:
-                        return {**dev, "date": record.get("date")}
-            # 2. 旧嵌套格式: devices 是 dict
-            elif isinstance(devices, dict) and self._device_key in devices:
-                dev = devices[self._device_key]
-                return {
-                    **dev,
-                    "consumption": dev.get("gas_consumption", dev.get("consumption")),
-                    "date": record.get("date"),
-                }
-            # 3. 旧扁平格式: {device_key}_consumption
-            consumption_field = f"{self._device_key}_consumption"
-            if consumption_field in record:
-                return {
-                    "consumption": record.get(consumption_field),
-                    "duration_seconds": record.get(f"{self._device_key}_duration_seconds"),
-                    "duration_formatted": record.get(f"{self._device_key}_duration_formatted"),
-                    "usage_count": record.get(f"{self._device_key}_usage_count"),
-                    "percentage": record.get(f"{self._device_key}_percentage"),
-                    "date": record.get("date"),
-                }
         return None
