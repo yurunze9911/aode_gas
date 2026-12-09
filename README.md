@@ -8,7 +8,7 @@ Home Assistant 自定义集成，用于对接奥德燃气官方接口（`ranqi.o
 
 - 域名：`aode_gas`
 - IoT 类型：`cloud_polling`（云端轮询）
-- 当前版本：2.2.0
+- 当前版本：2.2.1
 
 ---
 

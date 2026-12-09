@@ -138,6 +138,16 @@ def _build_monthlist(
     return monthlist
 
 
+def _has_positive_usage(items: list[dict] | None, field: str = "usage") -> bool:
+    """判断用量列表中是否存在正数，用于识别接口返回的全零脏数据。"""
+    for item in items or []:
+        if not isinstance(item, dict):
+            continue
+        if (_to_float(item.get(field)) or 0.0) > 0:
+            return True
+    return False
+
+
 def _build_yearlist(
     current_items: list[dict] | None,
     prev_items: list[dict] | None,
@@ -377,14 +387,21 @@ class AodeGasCoordinator(DataUpdateCoordinator):
         )
 
         if daylist:
-            existing["daylist"] = daylist
-            existing["benyue"] = round(
-                sum(i["usage"] for i in daylist if i["day"].startswith(current_month)), 3
-            )
-            existing["shangyue"] = round(
-                sum(i["usage"] for i in daylist if i["day"].startswith(last_month)), 3
-            )
-            has_updates = True
+            prev_daylist = existing.get("daylist")
+            if _has_positive_usage(prev_daylist) and not _has_positive_usage(daylist):
+                _LOGGER.warning(
+                    "接口返回的日用量全部为 0，保留本地已有的 %d 条日用量记录",
+                    len(prev_daylist or []),
+                )
+            else:
+                existing["daylist"] = daylist
+                existing["benyue"] = round(
+                    sum(i["usage"] for i in daylist if i["day"].startswith(current_month)), 3
+                )
+                existing["shangyue"] = round(
+                    sum(i["usage"] for i in daylist if i["day"].startswith(last_month)), 3
+                )
+                has_updates = True
 
         # 全年月度：只保留截至当前月份的记录，避免把未来月份写成 0
         monthlist = _build_monthlist(
@@ -392,13 +409,20 @@ class AodeGasCoordinator(DataUpdateCoordinator):
         )
         month_usage = {item["month"]: item["usage"] for item in monthlist}
         if monthlist:
-            existing["monthlist"] = monthlist
-            existing["month_usage"] = month_usage
-            if current_month in month_usage:
-                existing["benyue"] = month_usage[current_month]
-            if last_month in month_usage:
-                existing["shangyue"] = month_usage[last_month]
-            has_updates = True
+            prev_monthlist = existing.get("monthlist")
+            if _has_positive_usage(prev_monthlist) and not _has_positive_usage(monthlist):
+                _LOGGER.warning(
+                    "接口返回的月度用量全部为 0，保留本地已有的 %d 条月度记录",
+                    len(prev_monthlist or []),
+                )
+            else:
+                existing["monthlist"] = monthlist
+                existing["month_usage"] = month_usage
+                if current_month in month_usage:
+                    existing["benyue"] = month_usage[current_month]
+                if last_month in month_usage:
+                    existing["shangyue"] = month_usage[last_month]
+                has_updates = True
 
         # 年度汇总：今年 + 去年（小程序可查历史年份），字段名对齐国网电费 yearlist
         yearlist = _build_yearlist(
